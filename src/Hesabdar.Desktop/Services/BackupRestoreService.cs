@@ -6,6 +6,7 @@ namespace Hesabdar;
 
 class BackupRestoreService(string root, Action<string> progress)
 {
+    public BackupStateStore State { get; } = new(root);
     Settings? selected;
     (TempDb Db, Settings Login)? active;
     public SchemaInspector? Inspector { get; private set; }
@@ -187,7 +188,14 @@ class BackupRestoreService(string root, Action<string> progress)
             await Close();
             active = (db, login);
             Inspector = inspector;
-            return new { file = Path.GetFileName(source), header, profile, inspector.Tables, login.Server };
+            bool remembered = true;
+            try { State.Save(State.Read() with { LastBackupPath = Path.GetFullPath(source) }); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Preference storage must not invalidate a successful restore.
+                remembered = false;
+            }
+            return new { file = Path.GetFileName(source), header, profile, inspector.Tables, login.Server, remembered };
         }
         catch
         {

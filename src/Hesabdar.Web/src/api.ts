@@ -1,6 +1,7 @@
 export type Table = { id: number; schema: string; name: string; rows: number };
 export type Backup = {
   file: string;
+  remembered: boolean;
   server: string;
   tables: Table[];
   header: { database: string; date: string; version: string };

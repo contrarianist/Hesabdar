@@ -17,14 +17,23 @@ import { api, ApiError, Backup, fa, number } from "./api";
 import { Inspector } from "./Inspector";
 import "./style.css";
 
+type BackupState = {
+  lastBackupPath: string | null;
+  lastBackupExists: boolean;
+  autoLoadLast: boolean;
+};
+
 const phases: Record<string, string> = {
   connect: "جست‌وجوی سرور محلی…",
+  last: "بازیابی آخرین فایل پشتیبان…",
+  save: "ذخیرهٔ تنظیمات…",
   inspect: "بررسی فایل پشتیبان…",
   restore: "بازیابی نسخهٔ موقت…",
 };
 const bridge = window.chrome?.webview;
 
 function App() {
+  const [state, setState] = useState<BackupState>();
   const [backup, setBackup] = useState<Backup>();
   const [page, tab] = useState<"loader" | "inspector" | "ledger" | "invoices">(
     "loader",
@@ -38,6 +47,26 @@ function App() {
   const [drag, highlight] = useState(false);
   const [pending, queue] = useState(false);
 
+  async function preferences(autoLoadLast?: boolean) {
+    if (autoLoadLast !== undefined && state) {
+      phase("save");
+      setState({ ...state, autoLoadLast });
+    }
+    try {
+      const saved = await api<BackupState>(
+        "state",
+        autoLoadLast === undefined ? undefined : { autoLoadLast },
+      );
+      setState(saved);
+      return saved;
+    } catch (e) {
+      if (autoLoadLast !== undefined) setState(state);
+      warn(e instanceof ApiError ? e : new ApiError("دسترسی به تنظیمات فایل ناموفق بود."));
+    } finally {
+      if (autoLoadLast !== undefined) phase("");
+    }
+  }
+
   async function connect(data?: FormData) {
     phase("connect");
     warn(undefined);
@@ -50,6 +79,9 @@ function App() {
           : {}),
       });
       connected(result.server);
+      const saved = await preferences();
+      if (!data && saved?.autoLoadLast && saved.lastBackupExists)
+        await load("load-last");
     } catch (e) {
       warn(
         new ApiError(
@@ -62,13 +94,16 @@ function App() {
     }
   }
   async function load(path = "system/pick-backup-file") {
-    phase("inspect");
+    phase(path === "load-last" ? "last" : "inspect");
     warn(undefined);
     try {
       const result = await api<Backup | { cancelled: true }>(path, {});
       if (!("cancelled" in result)) {
         setBackup(result);
         tab("loader");
+        await preferences();
+        if (result.remembered === false)
+          warn(new ApiError("فایل بازیابی شد اما مسیر آن ذخیره نشد."));
       }
     } catch (e) {
       warn(e instanceof ApiError ? e : new ApiError("خواندن فایل ناموفق بود."));
@@ -80,7 +115,7 @@ function App() {
     function receive({ data }: MessageEvent<string>) {
       if (data === "drop") queue(true);
       if (data === "cleanup") flag(true);
-      if (data === "restore") phase(data);
+      if (data === "restore") phase(current => current === "last" ? current : data);
     }
     bridge?.addEventListener("message", receive);
     void connect();
@@ -243,6 +278,29 @@ function App() {
                   انتخاب فایل پشتیبان
                 </button>
               </section>
+              {state && (
+                <section className="card p-4 space-y-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={state.autoLoadLast}
+                      disabled={!!busy}
+                      onChange={(e) => void preferences(e.target.checked)}
+                    />
+                    بارگذاری خودکار آخرین فایل هنگام اجرای برنامه
+                  </label>
+                  {state.lastBackupPath && (
+                    <p className="text-sm text-slate-600 break-all">
+                      آخرین فایل پشتیبان <bdi dir="ltr">{state.lastBackupPath}</bdi>
+                    </p>
+                  )}
+                  {state.lastBackupPath && !state.lastBackupExists && (
+                    <p role="status" className="text-sm text-amber-900">
+                      فایل پشتیبان قبلی در مسیر ذخیره‌شده پیدا نشد.
+                    </p>
+                  )}
+                </section>
+              )}
               {backup && (
                 <section className="card p-5">
                   <div className="flex items-center justify-between">

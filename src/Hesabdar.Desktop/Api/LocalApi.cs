@@ -68,6 +68,20 @@ static class LocalApi
             }
             finally { gate.Release(); }
         });
+        app.MapGet("/api/state", () => service.State.Read().View());
+        app.MapPost("/api/state", (AutoLoadPreference input) =>
+        {
+            var next = service.State.Read() with { AutoLoadLast = input.AutoLoadLast };
+            service.State.Save(next);
+            return next.View();
+        });
+        app.MapPost("/api/load-last", async () =>
+        {
+            var path = service.State.Read().LastBackupPath;
+            if (!File.Exists(path))
+                throw new LedgerException("فایل پشتیبان قبلی در مسیر ذخیره‌شده پیدا نشد.");
+            return await service.Load(path);
+        });
         app.MapPost("/api/connect", async (Settings settings) => new { server = await service.Connect(settings) });
         app.MapPost("/api/system/pick-backup-file", async () => pick() is string path ? await service.Load(path) : new { cancelled = true });
         app.MapPost("/api/drop", async () => await service.Load(drop() ?? throw new InvalidDataException()));
