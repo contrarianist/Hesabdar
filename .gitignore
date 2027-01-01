@@ -1,0 +1,34 @@
+# .NET & Visual Studio
+bin/
+obj/
+*.user
+*.suo
+*.vs/
+.vs/
+publish/
+
+# Node / Frontend
+node_modules/
+src/Hesabdar.Web/dist/
+npm-debug.log*
+yarn-error.log*
+
+# Embedded web assets copied during build
+src/Hesabdar.Desktop/wwwroot/
+
+# Sensitive financial data & SQL backups (NEVER COMMIT)
+*.bak
+*.mdf
+*.ldf
+*.ndf
+*.xlsx
+*.xls
+*.pdf
+AutoHoloo*
+schema-export*.json
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
