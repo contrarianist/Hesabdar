@@ -18,8 +18,10 @@ sealed class LedgerRepository(SchemaInspector inspector)
     public async Task<List<Party>> Customers()
     {
         using var db = await inspector.OpenReadOnly();
-        return await Read(db, schema.Customers,
-            [CustomerCode + " Code", CustomerName + " Name", Account, GroupCode, "C_Tel C_Tel1 C_Phone Tel Phone Tel1",
+        var customers = schema.Customers;
+        var account = customers.Has(Account) ? Account : customers.Has(Composite) ? Composite : DetailAccount;
+        return await Read(db, customers,
+            [CustomerCode + " Code", CustomerName + " Name", account, GroupCode, "C_Tel C_Tel1 C_Phone Tel Phone Tel1",
              "C_Mobile C_Mob Mobile CellPhone", "C_Address Address C_Addr", "IsVaseteh C_IsVaseteh Vaseteh IsBroker IsMarketer"],
             r => new Party(Cell(r, 0), LedgerService.Normalize(Cell(r, 1)), Cell(r, 2), Cell(r, 3), Cell(r, 4), Cell(r, 5),
                 LedgerService.Normalize(Cell(r, 6)), Flag(Cell(r, 7))));
@@ -40,6 +42,49 @@ sealed class LedgerRepository(SchemaInspector inspector)
         return result;
     }
 
+    async Task<Dictionary<string, string>> AccountOwners(Microsoft.Data.SqlClient.SqlConnection db,
+        List<Party> parties, List<string> warnings)
+    {
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var mapped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string key, string code)
+        {
+            if (key.Length == 0) return;
+            if (!owners.TryAdd(key, code) && !StringComparer.OrdinalIgnoreCase.Equals(owners[key], code))
+                throw new LedgerException("کد حساب تکراری است. یک شخص را انتخاب کنید.");
+            mapped.Add(code);
+        }
+
+        var codes = parties.Select(p => p.Code).ToArray();
+        async Task Collect(HolooTable table, string code, string bed, string bes)
+        {
+            if (!table.Has(bed) && !table.Has(bes)) return;
+            var links = await Read(db, table, [code, bed, bes],
+                r => (Code: Cell(r, 0), Bed: Cell(r, 1), Bes: Cell(r, 2)), code, codes);
+            foreach (var link in links)
+            {
+                Add(link.Bed, link.Code);
+                Add(link.Bes, link.Code);
+            }
+        }
+
+        await Collect(schema.Customers, CustomerCode + " Code", CompositeBed, CompositeBes);
+        if (schema.CustomerAccounts is { } links)
+            await Collect(links, "CustCode", "SarBed", "SarBes");
+        var explicitAccount = schema.Customers.Has(Account) || schema.Customers.Has(Composite);
+        foreach (var party in parties)
+        {
+            if (party.Account != "" && (explicitAccount || !mapped.Contains(party.Code)))
+                Add(party.Account, party.Code);
+        }
+        if (mapped.Count < parties.Count)
+        {
+            warnings.Add("کد مستقل سرفصل موجود نیست. تطبیق سرفصل با کد شخص انجام شده است.");
+            foreach (var code in codes.Where(code => !mapped.Contains(code))) Add(code, code);
+        }
+        return owners;
+    }
+
     public async Task<(List<Posting> Rows, List<Bill> Bills, List<Item> Items)> Entries(
         List<Party> parties, LedgerFilter filter, List<string> warnings)
     {
@@ -47,12 +92,11 @@ sealed class LedgerRepository(SchemaInspector inspector)
         var lines = schema.Lines;
         var header = schema.Header(lines);
         bool hasParty = lines.Has(CustomerCode);
-        var account = hasParty ? CustomerCode : Account;
-        if (!hasParty && parties.Any(p => p.Account == ""))
-            warnings.Add("کد مستقل سرفصل موجود نیست. تطبیق سرفصل با کد شخص انجام شده است.");
-        var keys = parties.Select(p => hasParty || p.Account == "" ? p.Code : p.Account).ToArray();
-        if (keys.Distinct().Count() != keys.Length) throw new LedgerException("کد حساب تکراری است. یک شخص را انتخاب کنید.");
-        var owners = keys.Zip(parties).ToDictionary(x => x.First, x => x.Second.Code);
+        var account = hasParty ? CustomerCode : lines.Has(Account) ? Account : Composite;
+        if (parties.Select(p => p.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() != parties.Count)
+            throw new LedgerException("کد شخص در گروه یکتا نیست.");
+        var owners = hasParty ? parties.ToDictionary(p => p.Code, p => p.Code, StringComparer.OrdinalIgnoreCase)
+            : await AccountOwners(db, parties, warnings);
         const string comment = "Sanad_Comment HeaderComment Description Comment";
         const string visible = "Show_Daftar ShowLedger";
         if (!lines.Has(Date) && header?.Has(Date) != true)
@@ -73,7 +117,7 @@ sealed class LedgerRepository(SchemaInspector inspector)
                     Cell(r, 7), Cell(r, 8), Flag(Cell(r, 9)), Cell(r, 10), Cell(r, 11), Cell(r, 12), Cell(r, 13), Cell(r, 14),
                     Cell(r, 15), Cell(r, 16), Cell(r, 17)),
                 Visible = r.IsDBNull(18) || Cell(r, 18).ToUpperInvariant() is not ("0" or "FALSE" or "N")
-            }, account, keys);
+            }, account, owners.Keys);
         var postings = data.Where(d => d.Visible).Select(d => d.Row).ToList();
         if (header != null)
         {

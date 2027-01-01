@@ -40,8 +40,8 @@ sealed class InvoiceRepository(SchemaInspector inspector)
     static readonly string[] Contact = [
         "EconomicCode EconomicNo EghtesadiCode CodeEghtesadi C_EconomicCode C_CodeEghtesadi C_EcoCode",
         "NationalID NationalCode MelliCode CodeMelli C_NationalID C_NationalCode C_CodeMelli",
-        "RegistrationNo RegistrationNumber SabtNo ShomareSabt C_RegistrationNo C_Sabt",
-        "PostalCode PostCode CodePosti C_PostalCode C_PostCode C_CodePosti",
+        "RegistrationNo RegistrationNumber SabtNo ShomareSabt C_RegistrationNo C_Sabt Register_Code",
+        "PostalCode PostCode CodePosti C_PostalCode C_PostCode C_CodePosti Zip_Code",
         "Phone Tel Tel1 C_Tel C_Tel1 C_Phone C_Mobile Mobile", "Fax C_Fax", "Address C_Address C_Addr"];
     static Identity Person(SqlDataReader r, int i) => new(Value(r, i), Value(r, i + 1), Value(r, i + 2), Value(r, i + 3),
         Value(r, i + 4), Value(r, i + 5), Value(r, i + 6), Value(r, i + 7));
