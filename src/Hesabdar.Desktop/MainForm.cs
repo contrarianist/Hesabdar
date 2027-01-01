@@ -35,6 +35,7 @@ class MainForm : Form
         {
             await app.StartAsync();
             var origin = new Uri(app.Urls.Single());
+            Program.ConfigureWebViewLoader();
             await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(root,"WebView")));
             var core = web.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;

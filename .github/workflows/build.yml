@@ -32,6 +32,22 @@ jobs:
           SqlLocalDB start MSSQLLocalDB
           dotnet run --project tests/Smoke -c Release
       - run: dotnet publish src/Hesabdar.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - name: Verify standalone executable
+        shell: pwsh
+        run: |
+          $dlls = Get-ChildItem -Path publish -Filter '*.dll' -File -Recurse -Force
+          if ($dlls) { throw "Unbundled DLLs found: $($dlls.FullName -join ', ')" }
+
+          $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))
+          $exe = Join-Path $work.FullName 'Hesabdar.exe'
+          Copy-Item publish/Hesabdar.exe $exe
+          $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $work.FullName 'extract'
+          $stderr = Join-Path $env:RUNNER_TEMP 'hesabdar-runtime-error.log'
+          $process = Start-Process -FilePath $exe -ArgumentList '--verify-runtime' -WorkingDirectory $work.FullName -RedirectStandardError $stderr -PassThru -Wait
+          if ($process.ExitCode -ne 0) {
+            Get-Content $stderr
+            throw "Runtime verification failed with exit code $($process.ExitCode)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Hesabdar-win-x64
