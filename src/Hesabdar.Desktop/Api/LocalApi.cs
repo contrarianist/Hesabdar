@@ -13,6 +13,14 @@ static class LocalApi
 {
     public const string Header = "X-Hesabdar-Token";
 
+    static string Diagnostic(Exception ex)
+    {
+        if (ex is not SqlException sql) return ex.GetType().Name;
+        var message = sql.Message.ReplaceLineEndings(" ").Trim();
+        if (message.Length > 320) message = message[..320] + "…";
+        return $"SQL {sql.Number}: {message}";
+    }
+
     public static WebApplication Create(string token, BackupRestoreService service, Func<string?> pick,
         Func<string?> drop, Func<string,bool> export)
     {
@@ -55,7 +63,7 @@ static class LocalApi
                     InvalidDataException => "نسخهٔ پشتیبان کامل پیدا نشد.",
                     _ => "عملیات انجام نشد. تنظیمات اتصال محلی را بررسی کنید."
                 };
-                await ctx.Response.WriteAsJsonAsync(new { error, code = ex.GetType().Name, details = (ex as SqlException)?.Number });
+                await ctx.Response.WriteAsJsonAsync(new { error, code = ex.GetType().Name, details = Diagnostic(ex) });
             }
             finally { gate.Release(); }
         });

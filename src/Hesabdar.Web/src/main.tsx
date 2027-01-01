@@ -11,7 +11,7 @@ import {
   Table2,
   UploadCloud,
 } from "lucide-react";
-import { api, Backup, fa, number } from "./api";
+import { api, ApiError, Backup, fa, number } from "./api";
 import { Inspector } from "./Inspector";
 import "./style.css";
 
@@ -29,14 +29,14 @@ function App() {
   const [instance, edit] = useState("");
   const [sql, auth] = useState(false);
   const [busy, phase] = useState("connect");
-  const [error, warn] = useState("");
+  const [error, warn] = useState<ApiError>();
   const [cleanup, flag] = useState(false);
   const [drag, highlight] = useState(false);
   const [pending, queue] = useState(false);
 
   async function connect(data?: FormData) {
     phase("connect");
-    warn("");
+    warn(undefined);
     connected("");
     try {
       const result = await api<{ server: string }>("connect", {
@@ -46,15 +46,20 @@ function App() {
           : {}),
       });
       connected(result.server);
-    } catch {
-      warn("اتصال برقرار نشد. سرور محلی و روش ورود را در تنظیمات بررسی کنید.");
+    } catch (e) {
+      warn(
+        new ApiError(
+          "اتصال برقرار نشد. سرور محلی و روش ورود را در تنظیمات بررسی کنید.",
+          e instanceof ApiError ? e.details : undefined,
+        ),
+      );
     } finally {
       phase("");
     }
   }
   async function load(path = "system/pick-backup-file") {
     phase("inspect");
-    warn("");
+    warn(undefined);
     try {
       const result = await api<Backup | { cancelled: true }>(path, {});
       if (!("cancelled" in result)) {
@@ -62,7 +67,7 @@ function App() {
         tab(false);
       }
     } catch (e) {
-      warn(e instanceof Error ? e.message : "خواندن فایل ناموفق بود.");
+      warn(e instanceof ApiError ? e : new ApiError("خواندن فایل ناموفق بود."));
     } finally {
       phase("");
     }
@@ -109,7 +114,7 @@ function App() {
           bridge?.postMessageWithAdditionalObjects("drop", [
             e.dataTransfer.files[0],
           ]);
-        else warn("پس از پایان عملیات، یک فایل را رها کنید.");
+        else warn(new ApiError("پس از پایان عملیات، یک فایل را رها کنید."));
       }}
     >
       <aside className="w-56 shrink-0 bg-white border-l p-4 flex flex-col gap-2">
@@ -168,9 +173,17 @@ function App() {
         </header>
         <div className="p-7 max-w-[1500px] mx-auto">
           {error && (
-            <p role="alert" className="mb-4 text-rose-800">
-              {error}
-            </p>
+            <div role="alert" className="mb-4 text-rose-800">
+              <p>{error.message}</p>
+              {error.details && (
+                <p
+                  dir="ltr"
+                  className="mt-1 break-words text-left text-xs text-slate-500"
+                >
+                  {error.details}
+                </p>
+              )}
+            </div>
           )}
           {cleanup && (
             <p className="mb-4 text-amber-900">

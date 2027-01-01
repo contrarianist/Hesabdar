@@ -66,12 +66,20 @@ class RestoreRepository(SqlConnection connection)
         }
         if (moves.Count == 0) throw new InvalidDataException();
         cmd.CommandText = $"""
-            IF DB_ID(@db) IS NOT NULL THROW 50000,'Target exists',1;
+            IF DB_ID(@db) IS NOT NULL
+            BEGIN
+                RAISERROR('Target exists', 16, 1);
+                RETURN;
+            END;
             DECLARE @sql nvarchar(max) = CAST(N'RESTORE DATABASE ' AS nvarchar(max)) + QUOTENAME(@db)
                 + N' FROM DISK=@source WITH FILE=@n, RECOVERY, REPLACE' + {string.Join(" + ", moves)};
             EXEC sys.sp_executesql @sql, N'@source nvarchar(4000), @n int', @source=@path, @n=@position;
             ALTER DATABASE [{db.Name}] SET READ_ONLY WITH ROLLBACK IMMEDIATE;
-            IF DATABASEPROPERTYEX(@db,'Updateability') <> 'READ_ONLY' THROW 50001,'Read only required',1;
+            IF DATABASEPROPERTYEX(@db,'Updateability') <> 'READ_ONLY'
+            BEGIN
+                RAISERROR('Read only required', 16, 1);
+                RETURN;
+            END;
             """;
         await cmd.ExecuteNonQueryAsync();
     }
@@ -83,7 +91,10 @@ class RestoreRepository(SqlConnection connection)
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM sys.master_files WHERE database_id=DB_ID(@db)
                     AND RIGHT(physical_name,LEN(@suffix))=@suffix)
-                    THROW 50002,'Unexpected database files',1;
+                BEGIN
+                    RAISERROR('Unexpected database files', 16, 1);
+                    RETURN;
+                END;
                 IF DATABASEPROPERTYEX(@db,'Status')='ONLINE'
                     ALTER DATABASE [{db.Name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
                 DROP DATABASE [{db.Name}];
