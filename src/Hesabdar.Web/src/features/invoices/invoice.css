@@ -1,0 +1,105 @@
+.invoices fieldset label:not(.flex) {
+  display: flex;
+  @apply flex-col gap-1.5 text-slate-600 font-medium;
+}
+.invoice-preview {
+  overflow: auto;
+}
+.official {
+  background: white;
+  border: 1px solid #ddd;
+  padding: 18px;
+  min-width: 1020px;
+  margin-bottom: 16px;
+  font-size: 12px;
+  color: black;
+  overflow-wrap: anywhere;
+}
+.official section,
+.official footer {
+  border: 1px solid black;
+}
+.official h3 {
+  font-weight: bold;
+  text-align: center;
+  border-bottom: 1px solid black;
+  background: #f1f5f9;
+}
+.official section > div,
+.official footer p {
+  padding: 4px 8px;
+}
+.official table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.official td,
+.official th {
+  position: static;
+  border: 1px solid black;
+  padding: 4px;
+  text-align: center;
+  font-size: inherit;
+  max-width: none;
+  overflow: visible;
+}
+.official th,
+.official td:nth-child(3) {
+  white-space: normal;
+}
+.official th:nth-child(11) {
+  width: 15%;
+}
+.official th:nth-child(3) {
+  width: 18%;
+}
+.official tfoot {
+  display: table-row-group;
+  font-weight: bold;
+}
+.official footer > div > div {
+  height: 20mm;
+  border-top: 1px solid black;
+  padding: 6px;
+}
+.official footer > div > div + div {
+  border-right: 1px solid black;
+}
+@page invoice {
+  size: A4 landscape;
+  margin: 8mm;
+}
+@media print {
+  body:has(.official) {
+    page: invoice;
+  }
+  .invoices,
+  .invoice-preview,
+  .official {
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible;
+    border: none;
+    min-width: 0;
+  }
+  .official {
+    font-size: 8pt;
+    line-height: 1.45;
+  }
+  .official + .official {
+    break-before: page;
+  }
+  .official section,
+  .official footer,
+  .official tr {
+    break-inside: avoid;
+  }
+  .official td,
+  .official th {
+    padding: 1mm 0.65mm;
+  }
+  .official tfoot {
+    break-before: avoid;
+    break-after: avoid;
+  }
+}

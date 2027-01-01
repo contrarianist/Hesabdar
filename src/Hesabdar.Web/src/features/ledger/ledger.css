@@ -91,7 +91,7 @@
   }
   aside,
   main > header,
-  main > div > :not(.ledger),
+  main > div > :not(.ledger):not(.invoices),
   .no-print {
     display: none !important;
   }

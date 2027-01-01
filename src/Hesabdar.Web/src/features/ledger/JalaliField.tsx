@@ -18,8 +18,10 @@ export function JalaliField({
   label,
   value,
   change,
+  required = true,
 }: {
   label: string;
+  required?: boolean;
   value: string;
   change: (s: string) => void;
 }) {
@@ -45,7 +47,7 @@ export function JalaliField({
       <label>
         {label}
         <input
-          required
+          required={required}
           className="w-full pr-10"
           dir="ltr"
           placeholder="YYYY/MM/DD"

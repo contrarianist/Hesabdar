@@ -1,3 +1,4 @@
+import { Invoices } from "./features/invoices/Invoices";
 import { Ledger } from "./features/ledger/Ledger";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,7 +26,9 @@ const bridge = window.chrome?.webview;
 
 function App() {
   const [backup, setBackup] = useState<Backup>();
-  const [page, tab] = useState<"loader" | "inspector" | "ledger">("loader");
+  const [page, tab] = useState<"loader" | "inspector" | "ledger" | "invoices">(
+    "loader",
+  );
   const [server, connected] = useState("");
   const [instance, edit] = useState("");
   const [sql, auth] = useState(false);
@@ -138,7 +141,11 @@ function App() {
           <BookOpen size={18} />
           دفتر معین
         </button>
-        <button disabled>
+        <button
+          disabled={!backup || !!busy}
+          className={page === "invoices" ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab("invoices")}
+        >
           <FileText size={18} />
           فاکتورها
         </button>
@@ -200,7 +207,9 @@ function App() {
               {phases[busy]}
             </p>
           )}
-          {page === "ledger" && backup ? (
+          {page === "invoices" && backup ? (
+            <Invoices />
+          ) : page === "ledger" && backup ? (
             <Ledger />
           ) : page === "inspector" && backup ? (
             <Inspector tables={backup.tables} />
