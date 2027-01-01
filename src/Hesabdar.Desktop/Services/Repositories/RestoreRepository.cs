@@ -75,7 +75,7 @@ class RestoreRepository(SqlConnection connection)
                 + N' FROM DISK=@source WITH FILE=@n, RECOVERY, REPLACE' + {string.Join(" + ", moves)};
             EXEC sys.sp_executesql @sql, N'@source nvarchar(4000), @n int', @source=@path, @n=@position;
             ALTER DATABASE [{db.Name}] SET READ_ONLY WITH ROLLBACK IMMEDIATE;
-            IF DATABASEPROPERTYEX(@db,'Updateability') <> 'READ_ONLY'
+            IF NOT EXISTS (SELECT 1 FROM sys.databases WHERE name = @db AND is_read_only = 1)
             BEGIN
                 RAISERROR('Read only required', 16, 1);
                 RETURN;

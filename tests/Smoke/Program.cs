@@ -24,9 +24,11 @@ static async Task EnsureOk(HttpResponseMessage res)
     res.EnsureSuccessStatusCode();
 }
 
-static void Require(bool condition)
+static void Require(bool condition, string message = "Smoke assertion failed")
 {
-    if (!condition) throw new Exception("Smoke assertion failed");
+    if (condition) return;
+    Console.Error.WriteLine(message);
+    throw new InvalidOperationException(message);
 }
 
 await Execute($"CREATE DATABASE [{fixture.Name}]");
@@ -42,25 +44,31 @@ try
     await app.StartAsync();
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
     await EnsureOk(await client.GetAsync("/"));
-    Require((await client.PostAsync("/api/drop", null)).StatusCode == HttpStatusCode.Unauthorized);
+    using var unauthorized = await client.PostAsync("/api/drop", null);
+    Require(unauthorized.StatusCode == HttpStatusCode.Unauthorized,
+        $"Expected HTTP 401 for /api/drop without a token, received {(int)unauthorized.StatusCode}.");
     client.DefaultRequestHeaders.Add(LocalApi.Header, "test");
     await EnsureOk(await client.PostAsJsonAsync("/api/connect", settings));
     foreach (var endpoint in new[] { "system/pick-backup-file", "drop" })
     {
         await EnsureOk(await client.PostAsync("/api/" + endpoint, null));
         var table = service.Inspector!.Tables.Single();
-        Require(table.Rows == 60);
+        Require(table.Rows == 60, $"{endpoint}: expected 60 restored rows, found {table.Rows}.");
         using var response = await client.GetAsync("/api/preview/" + table.Id);
         await EnsureOk(response);
         var preview = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Require(preview.GetProperty("rows").GetArrayLength() == 50);
-        Require(preview.GetProperty("rows")[0][0].GetString() == "کی-private");
+        var rows = preview.GetProperty("rows");
+        Require(rows.GetArrayLength() == 50, $"{endpoint}: expected 50 preview rows, found {rows.GetArrayLength()}.");
+        Require(rows[0][0].GetString() == "کی-private", $"{endpoint}: Persian character normalization failed.");
         await EnsureOk(await client.PostAsync("/api/export", null));
-        Require(report.Contains("nvarchar") && !report.Contains("private"));
+        Require(report.Contains("nvarchar"), $"{endpoint}: schema export omitted the nvarchar type.");
+        Require(!report.Contains("private"), $"{endpoint}: schema export included private row data.");
         var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(root,"*.owner").Single());
-        using var check = new SqlCommand("SELECT DATABASEPROPERTYEX(@db,'Updateability')",sql);
-        check.Parameters.AddWithValue("@db",name);
-        Require((string?)await check.ExecuteScalarAsync() == "READ_ONLY");
+        // Catalog metadata remains available after LocalDB auto-closes the restored database.
+        using var check = new SqlCommand("SELECT is_read_only FROM sys.databases WHERE name = @db", sql);
+        check.Parameters.AddWithValue("@db", name);
+        Require((bool?)await check.ExecuteScalarAsync() == true,
+            $"{endpoint}: sys.databases did not confirm read-only access for {name}.");
     }
     await app.StopAsync();
     // Simulate crashes after deleting the staged file in either location.
@@ -70,8 +78,8 @@ try
         await File.WriteAllTextAsync(Path.Combine(root, orphan.Name + ".owner"), settings.Server + suffix);
     }
     await new BackupRestoreService(root, _ => { }).Sweep();
-    Require(!Directory.EnumerateFiles(root,"*.owner").Any());
-    Require(!Directory.EnumerateFiles(root,"*.bak").Any());
+    Require(!Directory.EnumerateFiles(root, "*.owner").Any(), "Orphan sweep left ownership markers in the profile directory.");
+    Require(!Directory.EnumerateFiles(root, "*.bak").Any(), "Orphan sweep left staged backups in the profile directory.");
 }
 finally
 {
