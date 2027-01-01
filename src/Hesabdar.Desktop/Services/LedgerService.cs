@@ -28,7 +28,7 @@ sealed class LedgerService(SchemaInspector inspector)
     static string Digits(string s) => string.Concat(s.Select(c => c is >= '۰' and <= '۹' ? (char)('0' + c - '۰') :
         c is >= '٠' and <= '٩' ? (char)('0' + c - '٠') : c));
 
-    static string SearchKey(string text) => string.Concat(Digits(Normalize(text)).ToUpperInvariant()
+    internal static string SearchKey(string text) => string.Concat(Digits(Normalize(text)).ToUpperInvariant()
         .Where(c => !char.IsWhiteSpace(c) && c != '\u200c'));
     static int Rank(string text, string query)
     {
@@ -69,7 +69,7 @@ sealed class LedgerService(SchemaInspector inspector)
         return FormattableString.Invariant($"{pc.GetYear(date):0000}/{pc.GetMonth(date):00}/{pc.GetDayOfMonth(date):00}");
     }
 
-    static string DateKey(string text)
+    internal static string DateKey(string text)
     {
         var s = Digits(text).Replace('-', '/');
         if (Regex.IsMatch(s, @"^[0-9]{8}$")) s = s.Insert(6, "/").Insert(4, "/");
@@ -82,7 +82,7 @@ sealed class LedgerService(SchemaInspector inspector)
         throw new LedgerException("تاریخ شمسی نامعتبر است. قالب درست ۱۴۰۳/۰۱/۰۱ است.");
     }
 
-    static string NumericKey(string value) => decimal.TryParse(Digits(value), NumberStyles.None, CultureInfo.InvariantCulture,
+    internal static string NumericKey(string value) => decimal.TryParse(Digits(value), NumberStyles.None, CultureInfo.InvariantCulture,
         out var n) ? n.ToString("00000000000000000000000000000", CultureInfo.InvariantCulture) : value;
 
     public async Task<LedgerReport> Report(LedgerFilter f)

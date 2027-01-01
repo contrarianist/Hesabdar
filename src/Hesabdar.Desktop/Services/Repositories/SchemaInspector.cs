@@ -9,7 +9,7 @@ record Table(int Id, string Schema, string Name, long Rows, List<Column> Columns
 class SchemaInspector(Settings login, TempDb db)
 {
     public List<Table> Tables { get; } = [];
-    public Task<SqlConnection> OpenLedger() => login.Open(db.Name);
+    public Task<SqlConnection> OpenReadOnly() => login.Open(db.Name);
     public string Company { get; private set; } = "";
     LedgerService? ledger;
     public LedgerService Ledger => ledger ??= new LedgerService(this);

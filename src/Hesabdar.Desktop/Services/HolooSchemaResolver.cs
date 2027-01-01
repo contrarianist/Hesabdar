@@ -52,6 +52,7 @@ sealed class HolooSchemaResolver(IEnumerable<Table> tables)
     public HolooTable? Brokers => Named("VASETEH VASETE BROKER MARKETER", BrokerCode + " C_Code Code");
     public HolooTable? Invoices => Named("FACTURE FACTOR INVOICE", Invoice);
     public HolooTable? Items => Named("FACTART FACTUREDETAIL INVOICEITEMS", Invoice);
+    public HolooTable? Units => Named("VAHED VAHEDHA UNIT UNITS", "VahedCode UnitCode V_Code Code");
     public HolooTable? Articles => Named("ARTICLE PRODUCT", Article);
     public IEnumerable<HolooTable> Profiles => all.Where(t => t.Name.StartsWith("MSETUP", StringComparison.Ordinal));
 

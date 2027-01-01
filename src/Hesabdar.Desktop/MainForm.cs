@@ -76,9 +76,9 @@ class MainForm : Form
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     });
 
-    string? PickExcel() => (string?)Invoke(() =>
+    string? PickExcel(string filename) => (string?)Invoke(() =>
     {
-        using var dialog = new SaveFileDialog { Filter = "Excel|*.xlsx", DefaultExt = "xlsx", FileName = "ledger.xlsx" };
+        using var dialog = new SaveFileDialog { Filter = "Excel|*.xlsx", DefaultExt = "xlsx", FileName = filename };
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     });
 
