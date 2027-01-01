@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@font-face {
+  font-family: Vazirmatn;
+  src: url(/fonts/latin.woff2);
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: Vazirmatn;
+  src: url(/fonts/arabic.woff2);
+  font-weight: 100 900;
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFF;
+}
+body {
+  font-family: Vazirmatn, sans-serif;
+  @apply bg-slate-50 text-slate-800 tabular-nums text-sm;
+}
+button,
+summary {
+  @apply flex items-center gap-2 rounded-lg px-4 py-3 font-medium cursor-pointer hover:bg-indigo-50 hover:text-indigo-800 disabled:opacity-50 disabled:cursor-default;
+}
+.primary {
+  @apply bg-indigo-700 text-white hover:bg-indigo-800 hover:text-white;
+}
+.card {
+  @apply bg-white border border-slate-200 rounded-2xl shadow-sm;
+}
+input,
+select {
+  @apply rounded-lg border p-2 min-w-0;
+}
+td,
+th {
+  @apply border-b border-l px-4 py-3 text-right whitespace-nowrap max-w-96 truncate;
+}
+th {
+  @apply sticky top-0 bg-slate-100;
+}
+tr:hover {
+  @apply bg-indigo-50;
+}

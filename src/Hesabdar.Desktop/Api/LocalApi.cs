@@ -1,0 +1,80 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Data.SqlClient;
+using System.Text.Json;
+
+namespace Hesabdar;
+
+static class LocalApi
+{
+    public const string Header = "X-Hesabdar-Token";
+
+    public static WebApplication Create(string token, BackupRestoreService service, Func<string?> pick,
+        Func<string?> drop, Func<string,bool> export)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var app = builder.Build();
+        var gate = new SemaphoreSlim(1);
+        var assembly = typeof(LocalApi).Assembly;
+        var assets = assembly.GetManifestResourceNames().ToDictionary(n => n.Replace('\\','/'));
+        var types = new FileExtensionContentTypeProvider();
+        app.Use(async (ctx, next) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'";
+            if (ctx.Request.Host.Host != "127.0.0.1")
+            {
+                ctx.Response.StatusCode = 403;
+                return;
+            }
+            if (!ctx.Request.Path.StartsWithSegments("/api"))
+            {
+                await next();
+                return;
+            }
+            if (ctx.Request.Headers[Header].ToString() != token)
+            {
+                ctx.Response.StatusCode = 401;
+                return;
+            }
+            await gate.WaitAsync();
+            try { await next(); }
+            catch (Exception ex) when (!ctx.Response.HasStarted)
+            {
+                ctx.Response.StatusCode = 400;
+                var error = ex switch
+                {
+                    SqlException => "خطای SQL Server؛ نسخه، دسترسی و فایل پشتیبان را بررسی کنید.",
+                    IOException or UnauthorizedAccessException => "دسترسی به فایل یا فضای دیسک را بررسی کنید.",
+                    InvalidDataException => "نسخهٔ پشتیبان کامل پیدا نشد.",
+                    _ => "عملیات انجام نشد. تنظیمات اتصال محلی را بررسی کنید."
+                };
+                await ctx.Response.WriteAsJsonAsync(new { error, code = ex.GetType().Name, details = (ex as SqlException)?.Number });
+            }
+            finally { gate.Release(); }
+        });
+        app.MapPost("/api/connect", async (Settings settings) => new { server = await service.Connect(settings) });
+        app.MapPost("/api/system/pick-backup-file", async () => pick() is string path ? await service.Load(path) : new { cancelled = true });
+        app.MapPost("/api/drop", async () => await service.Load(drop() ?? throw new InvalidDataException()));
+        SchemaInspector Current() => service.Inspector ?? throw new InvalidOperationException();
+        app.MapGet("/api/preview/{id:int}", (int id) => Current().Preview(id));
+        app.MapPost("/api/export", () => new
+        {
+            saved = export(JsonSerializer.Serialize(Current().Tables, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }))
+        });
+        app.MapGet("/{**path}", (string? path) =>
+        {
+            var key = "wwwroot/" + (string.IsNullOrEmpty(path) ? "index.html" : path);
+            return assets.TryGetValue(key, out var resource) && types.TryGetContentType(key, out var mime)
+                ? Results.Stream(assembly.GetManifestResourceStream(resource)!, mime)
+                : Results.NotFound();
+        });
+        return app;
+    }
+}

@@ -1,0 +1,299 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BookOpen,
+  Database,
+  FileText,
+  FolderOpen,
+  Layers,
+  Settings,
+  ShieldCheck,
+  Table2,
+  UploadCloud,
+} from "lucide-react";
+import { api, Backup, fa, number } from "./api";
+import { Inspector } from "./Inspector";
+import "./style.css";
+
+const phases: Record<string, string> = {
+  connect: "جست‌وجوی سرور محلی…",
+  inspect: "بررسی فایل پشتیبان…",
+  restore: "بازیابی نسخهٔ موقت…",
+};
+const bridge = window.chrome?.webview;
+
+function App() {
+  const [backup, setBackup] = useState<Backup>();
+  const [inspect, tab] = useState(false);
+  const [server, connected] = useState("");
+  const [instance, edit] = useState("");
+  const [sql, auth] = useState(false);
+  const [busy, phase] = useState("connect");
+  const [error, warn] = useState("");
+  const [cleanup, flag] = useState(false);
+  const [drag, highlight] = useState(false);
+  const [pending, queue] = useState(false);
+
+  async function connect(data?: FormData) {
+    phase("connect");
+    warn("");
+    connected("");
+    try {
+      const result = await api<{ server: string }>("connect", {
+        server: instance.trim(),
+        ...(sql
+          ? { user: data?.get("user"), password: data?.get("password") }
+          : {}),
+      });
+      connected(result.server);
+    } catch {
+      warn("اتصال برقرار نشد. سرور محلی و روش ورود را در تنظیمات بررسی کنید.");
+    } finally {
+      phase("");
+    }
+  }
+  async function load(path = "system/pick-backup-file") {
+    phase("inspect");
+    warn("");
+    try {
+      const result = await api<Backup | { cancelled: true }>(path, {});
+      if (!("cancelled" in result)) {
+        setBackup(result);
+        tab(false);
+      }
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "خواندن فایل ناموفق بود.");
+    } finally {
+      phase("");
+    }
+  }
+  useEffect(() => {
+    function receive({ data }: MessageEvent<string>) {
+      if (data === "drop") queue(true);
+      if (data === "cleanup") flag(true);
+      if (data === "restore") phase(data);
+    }
+    bridge?.addEventListener("message", receive);
+    void connect();
+    return () => bridge?.removeEventListener("message", receive);
+  }, []);
+  useEffect(() => {
+    if (pending && !busy && server) {
+      queue(false);
+      void load("drop");
+    }
+  }, [pending, busy, server]);
+  const disabled = !!busy || !server;
+  const info = backup && [
+    ["پایگاه اصلی", fa(backup.header.database)],
+    ["تاریخ پشتیبان", new Date(backup.header.date).toLocaleDateString("fa-IR")],
+    ["تعداد جدول‌ها", number(backup.tables.length)],
+    ["نسخه SQL", backup.header.version],
+    ["نام شرکت", backup.profile.company],
+    ["سال مالی", backup.profile.year],
+  ];
+  return (
+    <div
+      className="flex min-h-screen"
+      onDragOver={(e) => {
+        e.preventDefault();
+        highlight(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.relatedTarget) highlight(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        highlight(false);
+        if (e.dataTransfer.files.length === 1 && (!busy || busy === "connect"))
+          bridge?.postMessageWithAdditionalObjects("drop", [
+            e.dataTransfer.files[0],
+          ]);
+        else warn("پس از پایان عملیات، یک فایل را رها کنید.");
+      }}
+    >
+      <aside className="w-56 shrink-0 bg-white border-l p-4 flex flex-col gap-2">
+        <div className="flex items-center gap-3 text-xl font-bold text-indigo-800 p-3 mb-8">
+          <Layers />
+          حسابدار
+        </div>
+        <button
+          className={!inspect ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab(false)}
+        >
+          <Database size={18} />
+          بارگذاری بکاپ
+        </button>
+        <button disabled>
+          <BookOpen size={18} />
+          دفتر معین
+        </button>
+        <button disabled>
+          <FileText size={18} />
+          فاکتورها
+        </button>
+        <button
+          disabled={!backup || !!busy}
+          className={inspect ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab(true)}
+        >
+          <Table2 size={18} />
+          بررسی ساختار دیتابیس
+        </button>
+        <p className="mt-auto flex items-center gap-2 text-emerald-800 p-3">
+          <ShieldCheck size={18} />
+          فقط خواندنی و محلی
+        </p>
+      </aside>
+      <main className="min-w-0 flex-1">
+        <header className="flex justify-between items-center border-b bg-white px-7 py-3">
+          <span className="truncate">
+            {backup ? (
+              <>
+                <bdi>{fa(backup.file)}</bdi> /{" "}
+                <bdi>{fa(backup.header.database)}</bdi>
+              </>
+            ) : (
+              "فایلی بارگذاری نشده است"
+            )}
+          </span>
+          <button
+            disabled={disabled}
+            onClick={() => load()}
+            className="text-indigo-700 shrink-0"
+          >
+            <FolderOpen size={18} />
+            تغییر فایل بکاپ
+          </button>
+        </header>
+        <div className="p-7 max-w-[1500px] mx-auto">
+          {error && (
+            <p role="alert" className="mb-4 text-rose-800">
+              {error}
+            </p>
+          )}
+          {cleanup && (
+            <p className="mb-4 text-amber-900">
+              پاک‌سازی کامل نشد. دسترسی سرور را بررسی کنید.
+            </p>
+          )}
+          {busy && (
+            <p role="status" className="mb-4 text-indigo-700 animate-pulse">
+              {phases[busy]}
+            </p>
+          )}
+          {inspect && backup ? (
+            <Inspector tables={backup.tables} />
+          ) : (
+            <div className="max-w-3xl mx-auto space-y-5">
+              <h1 className="text-2xl font-bold mt-6">
+                بارگذاری فایل پشتیبان هلو
+              </h1>
+              <section
+                className={
+                  "card p-9 flex flex-col items-center border-dashed border-2 " +
+                  (drag
+                    ? "bg-indigo-100 border-indigo-600"
+                    : "border-indigo-200")
+                }
+              >
+                <UploadCloud size={44} className="text-indigo-600 mb-4" />
+                <h2 className="text-lg font-bold">
+                  فایل پشتیبان را اینجا رها کنید
+                </h2>
+                <p className="text-slate-600 mt-2 mb-6">
+                  فایل‌های BAK و فایل‌های بدون پسوند مانند AutoHoloo1 پذیرفته
+                  می‌شوند.
+                </p>
+                <button
+                  disabled={disabled}
+                  className="primary"
+                  onClick={() => load()}
+                >
+                  <FolderOpen size={18} />
+                  انتخاب فایل پشتیبان
+                </button>
+              </section>
+              {backup && (
+                <section className="card p-5">
+                  <div className="flex items-center justify-between">
+                    <strong className="text-emerald-700">
+                      آمادهٔ بررسی · <bdi>{backup.server}</bdi>
+                    </strong>
+                    <button
+                      className="primary"
+                      disabled={!!busy}
+                      onClick={() => tab(true)}
+                    >
+                      مشاهدهٔ جدول‌ها
+                    </button>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-4 mt-4">
+                    {info?.map(
+                      ([k, v]) =>
+                        v && (
+                          <div key={k}>
+                            <dt className="text-slate-500">{k}</dt>
+                            <dd className="font-bold mt-1">
+                              <bdi>{v}</bdi>
+                            </dd>
+                          </div>
+                        ),
+                    )}
+                  </dl>
+                </section>
+              )}
+              <details className="card p-2" open={!busy && !server}>
+                <summary>
+                  <Settings size={18} />
+                  تنظیمات اتصال
+                  <span className="mr-auto text-emerald-800">
+                    {server ? "متصل به " : ""}
+                    <bdi>{server}</bdi>
+                  </span>
+                </summary>
+                <form
+                  className="grid grid-cols-2 gap-3 p-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void connect(new FormData(e.currentTarget));
+                  }}
+                >
+                  <input
+                    aria-label="سرور محلی"
+                    dir="ltr"
+                    placeholder="تشخیص خودکار"
+                    value={instance}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                  <select
+                    aria-label="روش ورود"
+                    onChange={(e) => auth(e.target.value === "sql")}
+                  >
+                    <option value="win">حساب ویندوز</option>
+                    <option value="sql">حساب SQL Server</option>
+                  </select>
+                  {sql && (
+                    <>
+                      <input name="user" required placeholder="نام کاربری" />
+                      <input
+                        type="password"
+                        name="password"
+                        autoComplete="off"
+                        placeholder="گذرواژه"
+                      />
+                    </>
+                  )}
+                  <button className="primary justify-center" disabled={!!busy}>
+                    برقراری اتصال
+                  </button>
+                </form>
+              </details>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
