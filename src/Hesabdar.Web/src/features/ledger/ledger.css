@@ -1,0 +1,114 @@
+.ledger label:not(.check) {
+  @apply flex flex-col gap-1.5 font-medium text-slate-600;
+}
+.ledger .check {
+  @apply flex gap-2 items-center cursor-pointer;
+}
+.ledger input[type="checkbox"],
+.ledger input[type="radio"] {
+  @apply accent-indigo-700 w-4 h-4 shrink-0;
+}
+.ledger select:disabled {
+  @apply bg-slate-50 text-slate-400;
+}
+.statement td,
+.statement th {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  padding: 0.65rem 0.45rem;
+  font-size: 13px;
+}
+.statement td:nth-child(4) {
+  white-space: pre-wrap;
+  min-width: 12rem;
+  overflow-wrap: anywhere;
+}
+.statement .summary {
+  background: #eef2ff;
+  font-weight: 700;
+}
+.statement tfoot {
+  display: table-row-group;
+}
+.center :is(th, td):nth-child(n + 5) {
+  text-align: center;
+}
+.printing.paper {
+  width: 190mm;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  font-size: 9pt;
+  margin: 0;
+}
+.printing .statement {
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.printing :is(th, td) {
+  position: static;
+  border: 1px solid black;
+  font-size: 8pt;
+  line-height: 1.45;
+  padding: 1mm 0.5mm;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.printing :is(th, td):nth-child(1) {
+  width: 5%;
+}
+.printing :is(th, td):nth-child(2) {
+  width: 10%;
+}
+.printing :is(th, td):nth-child(3) {
+  width: 11%;
+}
+.printing :is(th, td):nth-child(4) {
+  width: 30%;
+  min-width: 0;
+}
+.printing :is(th, td):nth-child(8) {
+  width: 5%;
+}
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+@media print {
+  body,
+  body * {
+    background: white !important;
+    color: black !important;
+  }
+  #root > div,
+  main,
+  .ledger,
+  .printing .overflow-auto {
+    display: block !important;
+    overflow: visible !important;
+  }
+  aside,
+  main > header,
+  main > div > :not(.ledger),
+  .no-print {
+    display: none !important;
+  }
+  main > div,
+  .ledger,
+  .paper {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .printing.paper + .paper {
+    break-before: page;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+}

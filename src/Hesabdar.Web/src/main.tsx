@@ -1,3 +1,4 @@
+import { Ledger } from "./features/ledger/Ledger";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -24,7 +25,7 @@ const bridge = window.chrome?.webview;
 
 function App() {
   const [backup, setBackup] = useState<Backup>();
-  const [inspect, tab] = useState(false);
+  const [page, tab] = useState<"loader" | "inspector" | "ledger">("loader");
   const [server, connected] = useState("");
   const [instance, edit] = useState("");
   const [sql, auth] = useState(false);
@@ -64,7 +65,7 @@ function App() {
       const result = await api<Backup | { cancelled: true }>(path, {});
       if (!("cancelled" in result)) {
         setBackup(result);
-        tab(false);
+        tab("loader");
       }
     } catch (e) {
       warn(e instanceof ApiError ? e : new ApiError("خواندن فایل ناموفق بود."));
@@ -123,13 +124,17 @@ function App() {
           حسابدار
         </div>
         <button
-          className={!inspect ? "bg-indigo-50 text-indigo-800" : ""}
-          onClick={() => tab(false)}
+          className={page === "loader" ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab("loader")}
         >
           <Database size={18} />
           بارگذاری بکاپ
         </button>
-        <button disabled>
+        <button
+          disabled={!backup || !!busy}
+          className={page === "ledger" ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab("ledger")}
+        >
           <BookOpen size={18} />
           دفتر معین
         </button>
@@ -139,8 +144,8 @@ function App() {
         </button>
         <button
           disabled={!backup || !!busy}
-          className={inspect ? "bg-indigo-50 text-indigo-800" : ""}
-          onClick={() => tab(true)}
+          className={page === "inspector" ? "bg-indigo-50 text-indigo-800" : ""}
+          onClick={() => tab("inspector")}
         >
           <Table2 size={18} />
           بررسی ساختار دیتابیس
@@ -195,7 +200,9 @@ function App() {
               {phases[busy]}
             </p>
           )}
-          {inspect && backup ? (
+          {page === "ledger" && backup ? (
+            <Ledger />
+          ) : page === "inspector" && backup ? (
             <Inspector tables={backup.tables} />
           ) : (
             <div className="max-w-3xl mx-auto space-y-5">
@@ -236,7 +243,7 @@ function App() {
                     <button
                       className="primary"
                       disabled={!!busy}
-                      onClick={() => tab(true)}
+                      onClick={() => tab("inspector")}
                     >
                       مشاهدهٔ جدول‌ها
                     </button>

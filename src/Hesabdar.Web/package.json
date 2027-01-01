@@ -7,11 +7,13 @@
     "dev": "vite"
   },
   "dependencies": {
+    "jalaali-js": "^1.2.8",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@types/jalaali-js": "^1.2.0",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "autoprefixer": "^10.7.1",
