@@ -74,6 +74,7 @@ class RestoreRepository(SqlConnection connection)
             DECLARE @sql nvarchar(max) = CAST(N'RESTORE DATABASE ' AS nvarchar(max)) + QUOTENAME(@db)
                 + N' FROM DISK=@source WITH FILE=@n, RECOVERY, REPLACE' + {string.Join(" + ", moves)};
             EXEC sys.sp_executesql @sql, N'@source nvarchar(4000), @n int', @source=@path, @n=@position;
+            ALTER DATABASE [{db.Name}] SET AUTO_CLOSE OFF WITH ROLLBACK IMMEDIATE;
             ALTER DATABASE [{db.Name}] SET READ_ONLY WITH ROLLBACK IMMEDIATE;
             IF NOT EXISTS (SELECT 1 FROM sys.databases WHERE name = @db AND is_read_only = 1)
             BEGIN

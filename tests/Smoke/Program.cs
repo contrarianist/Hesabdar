@@ -34,6 +34,42 @@ static void Require(bool condition, string message = "Smoke assertion failed")
     throw new InvalidOperationException(message);
 }
 
+async Task VerifyReadOnly(string endpoint, string name)
+{
+    const string prefix = "Hesabdar_Temp_";
+    Require(name.StartsWith(prefix, StringComparison.Ordinal) &&
+        Guid.TryParseExact(name[prefix.Length..], "N", out _) && name != fixture.Name,
+        $"{endpoint}: refusing to probe unexpected database {name}.");
+
+    using var master = await settings.Open();
+    using var check = new SqlCommand("""
+        SELECT is_read_only, state_desc, is_auto_close_on,
+               CONVERT(nvarchar(64), DATABASEPROPERTYEX(name, 'Updateability')) AS Updateability
+        FROM sys.databases WHERE name = @db
+        """, master);
+    check.Parameters.AddWithValue("@db", name);
+    using var reader = await check.ExecuteReaderAsync();
+    var found = await reader.ReadAsync();
+    var metadata = found ? string.Join(", ", Enumerable.Range(0, reader.FieldCount)
+        .Select(i => $"{reader.GetName(i)}={(reader.IsDBNull(i) ? "<NULL>" : reader.GetValue(i))}")) : "<no row>";
+    var context = $"{endpoint}: {name} sys.databases: {metadata}";
+    Require(found && reader[0] is true && reader[2] is false,
+        $"{context}. Expected READ_ONLY ON and AUTO_CLOSE OFF.");
+
+    using var restored = await settings.Open(name);
+    using var probe = new SqlCommand("CREATE TABLE dbo.__ro_probe (id int)", restored);
+    try
+    {
+        await probe.ExecuteNonQueryAsync();
+    }
+    catch (SqlException ex)
+    {
+        Require(ex.Number == 3906, $"{context}. Expected SQL 3906, received {ex.Number}: {ex.Message}");
+        return;
+    }
+    Require(false, $"{context}. CREATE TABLE unexpectedly succeeded.");
+}
+
 await Execute($"CREATE DATABASE [{fixture.Name}]");
 try
 {
@@ -87,11 +123,7 @@ try
         Require(report.Contains("nvarchar"), $"{endpoint}: schema export omitted the nvarchar type.");
         Require(!report.Contains("private"), $"{endpoint}: schema export included private row data.");
         var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(root, "*.owner").Single());
-        // Catalog metadata remains available after LocalDB auto-closes the restored database.
-        using var check = new SqlCommand("SELECT is_read_only FROM sys.databases WHERE name = @db", sql);
-        check.Parameters.AddWithValue("@db", name);
-        Require((bool?)await check.ExecuteScalarAsync() == true,
-            $"{endpoint}: sys.databases did not confirm read-only access for {name}.");
+        await VerifyReadOnly(endpoint, name);
     }
     async Task<JsonElement> Ledger(string route, object? filter = null)
     {
