@@ -1,0 +1,38 @@
+name: Build Hesabdar
+on:
+  push:
+    branches: [main, feat/phase1-core-loader]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Hesabdar.Web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: npm ci
+        working-directory: src/Hesabdar.Web
+      - run: npm run build
+        working-directory: src/Hesabdar.Web
+      - run: dotnet build src/Hesabdar.Desktop -c Release
+      - name: Exercise restore and cleanup with synthetic data
+        run: |
+          SqlLocalDB start MSSQLLocalDB
+          dotnet run --project tests/Smoke -c Release
+      - run: dotnet publish src/Hesabdar.Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hesabdar-win-x64
+          path: publish/Hesabdar.exe
+          if-no-files-found: error
