@@ -108,9 +108,16 @@ try
         $"Expected HTTP 401 for /api/drop without a token, received {(int)unauthorized.StatusCode}.");
     client.DefaultRequestHeaders.Add(LocalApi.Header, "test");
     await EnsureOk(await client.PostAsJsonAsync("/api/connect", settings));
+    var initial = await client.GetFromJsonAsync<JsonElement>("/api/state");
+    Require(initial.GetProperty("autoLoadLast").GetBoolean() && !initial.GetProperty("lastBackupExists").GetBoolean(),
+        "First launch should enable auto-load without a file");
+    await EnsureOk(await client.PostAsJsonAsync("/api/state", new { autoLoadLast = false }));
     foreach (var endpoint in new[] { "system/pick-backup-file", "drop" })
     {
         await EnsureOk(await client.PostAsync("/api/" + endpoint, null));
+        var saved = await client.GetFromJsonAsync<JsonElement>("/api/state");
+        Require(saved.GetProperty("lastBackupExists").GetBoolean() && saved.GetProperty("lastBackupPath").GetString() == path &&
+            !saved.GetProperty("autoLoadLast").GetBoolean(), $"{endpoint}: file or opt-out not retained");
         var table = service.Inspector!.Tables.Single(t => t.Name == "A]B");
         Require(table.Rows == 60, $"{endpoint}: expected 60 restored rows, found {table.Rows}.");
         using var response = await client.GetAsync("/api/preview/" + table.Id);
@@ -180,6 +187,51 @@ try
     using (var book = new ClosedXML.Excel.XLWorkbook(excel))
         Require(book.Worksheet(1).Cell("M2").GetDouble() == 440 && book.Worksheet(2).RowsUsed().Count() == 3,
             "Item search must export the whole invoice");
+    await EnsureOk(await client.PostAsJsonAsync("/api/state", new { autoLoadLast = true }));
+    Require(new BackupStateStore(root).Read() == new BackupState(path, true), "Toggle lost the saved file");
+    await Execute($"""
+        DROP TABLE [{fixture.Name}].dbo.S_DATA, [{fixture.Name}].dbo.Customer, [{fixture.Name}].dbo.C_GROUP;
+        """);
+    await Execute($"""
+        DELETE FROM [{fixture.Name}].dbo.MSETUP2;
+        CREATE TABLE [{fixture.Name}].dbo.CompName(CompName nvarchar(40));
+        INSERT INTO [{fixture.Name}].dbo.CompName VALUES (N'شرکت نمونه');
+        CREATE TABLE [{fixture.Name}].dbo.CustomerGroup(GroupID int, GroupName nvarchar(30));
+        INSERT INTO [{fixture.Name}].dbo.CustomerGroup VALUES(8,N'نمونه');
+        CREATE TABLE [{fixture.Name}].dbo.Customer(C_Code varchar(8), C_Name nvarchar(30), GroupId int,
+            Col_Code_Bed char(3), Moien_Code_Bed char(3), Tafzili_Code_Bed char(3),
+            Col_Code_Bes char(3), Moien_Code_Bes char(3), Tafzili_Code_Bes char(3));
+        INSERT INTO [{fixture.Name}].dbo.Customer VALUES
+            ('01',N'اول',8,'10','02','01','20','02','01'), ('02',N'دوم',8,'10','02','02','20','02','02');
+        CREATE TABLE [{fixture.Name}].dbo.CustomerSarfasl(CustCode varchar(8), SarBed char(8), SarBes char(8));
+        INSERT INTO [{fixture.Name}].dbo.CustomerSarfasl VALUES('01','110201','210201'),('01','100201','200201');
+        CREATE TABLE [{fixture.Name}].dbo.ARZ_LIST(Sanad_Code int,Bed money,Bes money,C_Code varchar(8),Joze int);
+        INSERT INTO [{fixture.Name}].dbo.ARZ_LIST VALUES(1,999,0,'01',1);
+        CREATE TABLE [{fixture.Name}].dbo.SANAD_ITEM(Sanad_Code int,Bed money,Bes money,Sarfasl_Code char(8),
+            Col_Code char(3),Moien_Code char(3),Tafzili_Code char(3),Show_Daftar bit);
+        INSERT INTO [{fixture.Name}].dbo.SANAD_ITEM VALUES
+            (1,100,0,'110201','11','02','01',1),(2,0,30,'210201','21','02','01',1),
+            (1,10,0,'100201','10','02','01',1),(2,0,5,'200201','20','02','01',1),
+            (1,20,0,'100202','10','02','02',1),(2,0,2,'200202','20','02','02',1);
+        """);
+    foreach (var format in new[] { "Sarfasl_Code", "composite" })
+    {
+        if (format == "composite")
+            await Execute($"ALTER TABLE [{fixture.Name}].dbo.SANAD_ITEM DROP COLUMN Sarfasl_Code");
+        await Execute($"BACKUP DATABASE [{fixture.Name}] TO DISK=@path WITH INIT, COPY_ONLY");
+        await EnsureOk(await client.PostAsync("/api/load-last", null));
+        var single = await Ledger("report", new LedgerFilter(CustomerCode: "01"));
+        Require(single.GetProperty("rows").GetArrayLength() == 4 &&
+            single.GetProperty("totals").GetProperty("balance").GetDecimal() == 75 &&
+            single.GetProperty("company").GetString() == "شرکت نمونه", $"{format}: Apex mapping or company fallback failed");
+        var combined = await Ledger("report", new LedgerFilter(GroupCode: "8"));
+        Require(combined.GetProperty("rows").GetArrayLength() == 6 &&
+            combined.GetProperty("totals").GetProperty("balance").GetDecimal() == 93, $"{format}: group mapping failed");
+    }
+    File.Delete(path);
+    Require(!(await client.GetFromJsonAsync<JsonElement>("/api/state")).GetProperty("lastBackupExists").GetBoolean() &&
+        (await client.PostAsync("/api/load-last", null)).StatusCode == HttpStatusCode.BadRequest,
+        "Missing backup should be detected before restore");
     await app.StopAsync();
     // Simulate crashes after deleting the staged file in either location.
     foreach (var suffix in new[] { "", "\nProgramData" })
@@ -197,5 +249,6 @@ finally
     await Execute($"DROP DATABASE [{fixture.Name}]");
     File.Delete(path);
     File.Delete(excel);
+    File.Delete(Path.Combine(root, "state.json"));
     Directory.Delete(root);
 }

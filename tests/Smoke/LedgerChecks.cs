@@ -23,6 +23,22 @@ static class LedgerChecks
         Check(schema.Lines.Sql == "[custom]]].[other_lines]" && schema.Header(schema.Lines) == null &&
             schema.Customers.Select("c_code", "Absent") == "[C_CODE], NULL", "Alternate or missing fields failed");
 
+        string[] fields = ["Sanad_Code", "Bed", "Bes", "Col_Code", "Moien_Code", "Tafzili_Code"];
+        var candidate = Fake("SANAD_ITEM", [.. fields, "Comment_Line"]) with { Rows = 2 };
+        var distractors = new[] { "ARZ_LIST", "CUS_AVAL", "CHK_AVAL", "TMP_SANAD", "SANAD_AVAL", "SANAD_BKUP" }
+            .Select(name => Fake(name, [.. fields, "C_Code", "Comment_Line", "Joze"]) with { Rows = 5 });
+        var apex = new HolooSchemaResolver([.. distractors, Fake("SANAD", [.. fields, "Comment_Line", "Joze"]),
+            Fake("Unknown", fields) with { Rows = 5 }, candidate]);
+        Check(apex.Lines.Name == "SANADITEM" && apex.Lines.Find(HolooSchemaResolver.Composite)!.Contains("[Moien_Code]"),
+            "Populated Apex voucher lines should outrank auxiliary and empty tables");
+
+        var store = new BackupStateStore(root);
+        Check(store.Read() == new BackupState(null, true), "Unexpected startup defaults");
+        store.Save(new BackupState(Path.Combine(root, "AutoHoloo1"), false));
+        Check(new BackupStateStore(root).Read() == new BackupState(Path.Combine(root, "AutoHoloo1"), false),
+            "Backup preference did not survive restart");
+        File.Delete(Path.Combine(root, "state.json"));
+
         var party = new Party("01", "طرف", "", "", "", "", "", false);
         static Posting Line(string id, string date, decimal bed, decimal bes) =>
             new(id, "01", date, bed, bes, "شرح", "", "", "", false, "", "", "", "", "", "", "", "");
