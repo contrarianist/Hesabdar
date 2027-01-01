@@ -16,25 +16,52 @@ class BackupRestoreService(string root, Action<string> progress)
 
     string Stage(TempDb db, bool shared) => Path.Combine(shared ? Staging : root, db.Name + ".bak");
 
+    static bool IsStageFailure(Exception ex) => ex is UnauthorizedAccessException
+        or System.Security.SecurityException or IOException or System.ComponentModel.Win32Exception
+        or ArgumentException or PlatformNotSupportedException;
+
     FileStream CreateStage(TempDb db)
     {
         try
         {
             Directory.CreateDirectory(Staging);
-            // Do not inherit ProgramData's general Users read permission on financial data.
+            var stream = File.Open(Stage(db, true), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            // Never copy financial data into a file with inherited ProgramData permissions.
+            if (TryLockDownStageFile(stream.Name)) return stream;
+            stream.Dispose();
+            File.Delete(stream.Name);
+        }
+        catch (Exception ex) when (IsStageFailure(ex))
+        {
+            // ProgramData may be unavailable to a standard Windows user.
+        }
+        return File.Open(Stage(db, false), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    static bool TryLockDownStageFile(string path)
+    {
+        try
+        {
             using var identity = WindowsIdentity.GetCurrent();
             var acl = new FileSecurity();
             acl.SetAccessRuleProtection(true, false);
             acl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.FullControl, AccessControlType.Allow));
             acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
                 FileSystemRights.Read, AccessControlType.Allow));
-            return new FileInfo(Stage(db, true)).Create(FileMode.CreateNew, FileSystemRights.Write,
-                FileShare.None, 81920, FileOptions.Asynchronous, acl);
+            new FileInfo(path).SetAccessControl(acl);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception ex) when (IsStageFailure(ex))
         {
-            return File.Open(Stage(db, false), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return false;
         }
+    }
+
+    static void DeleteStage(string path)
+    {
+        // File.Delete tolerates a missing file, but the staging directory may also be gone.
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException) { }
     }
 
     // A single-line marker from an earlier version always refers to the profile directory.
@@ -57,7 +84,7 @@ class BackupRestoreService(string root, Action<string> progress)
             {
                 var (server, path) = await ReadMarker(db);
                 if (retry != null && !server.Equals(retry.Server, StringComparison.OrdinalIgnoreCase)) continue;
-                File.Delete(path);
+                DeleteStage(path);
                 await Cleanup(db, retry ?? new Settings(server));
             }
             catch { progress("cleanup"); }
@@ -75,7 +102,9 @@ class BackupRestoreService(string root, Action<string> progress)
     {
         using var connection = await login.Open();
         await new RestoreRepository(connection).Drop(db);
-        File.Delete((await ReadMarker(db)).Path);
+        // A previous orphan sweep may already have removed both files.
+        if (!File.Exists(Marker(db))) return;
+        DeleteStage((await ReadMarker(db)).Path);
         File.Delete(Marker(db));
     }
 
@@ -168,7 +197,7 @@ class BackupRestoreService(string root, Action<string> progress)
         }
         finally
         {
-            try { if (path != null) File.Delete(path); }
+            try { if (path != null) DeleteStage(path); }
             catch { progress("cleanup"); }
         }
     }

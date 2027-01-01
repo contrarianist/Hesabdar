@@ -16,6 +16,14 @@ async Task Execute(string text)
     command.Parameters.AddWithValue("@path", path);
     await command.ExecuteNonQueryAsync();
 }
+static async Task EnsureOk(HttpResponseMessage res)
+{
+    if (res.IsSuccessStatusCode) return;
+    var body = await res.Content.ReadAsStringAsync();
+    Console.Error.WriteLine($"{res.RequestMessage?.RequestUri?.AbsolutePath} HTTP {(int)res.StatusCode} {res.StatusCode}: {body}");
+    res.EnsureSuccessStatusCode();
+}
+
 static void Require(bool condition)
 {
     if (!condition) throw new Exception("Smoke assertion failed");
@@ -33,19 +41,21 @@ try
     await using var app = LocalApi.Create("test", service, () => path, () => path, json => { report = json; return true; });
     await app.StartAsync();
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-    Require((await client.GetAsync("/")).IsSuccessStatusCode);
+    await EnsureOk(await client.GetAsync("/"));
     Require((await client.PostAsync("/api/drop", null)).StatusCode == HttpStatusCode.Unauthorized);
     client.DefaultRequestHeaders.Add(LocalApi.Header, "test");
-    (await client.PostAsJsonAsync("/api/connect", settings)).EnsureSuccessStatusCode();
+    await EnsureOk(await client.PostAsJsonAsync("/api/connect", settings));
     foreach (var endpoint in new[] { "system/pick-backup-file", "drop" })
     {
-        (await client.PostAsync("/api/" + endpoint, null)).EnsureSuccessStatusCode();
+        await EnsureOk(await client.PostAsync("/api/" + endpoint, null));
         var table = service.Inspector!.Tables.Single();
         Require(table.Rows == 60);
-        var preview = await client.GetFromJsonAsync<JsonElement>("/api/preview/" + table.Id);
+        using var response = await client.GetAsync("/api/preview/" + table.Id);
+        await EnsureOk(response);
+        var preview = await response.Content.ReadFromJsonAsync<JsonElement>();
         Require(preview.GetProperty("rows").GetArrayLength() == 50);
         Require(preview.GetProperty("rows")[0][0].GetString() == "کی-private");
-        (await client.PostAsync("/api/export", null)).EnsureSuccessStatusCode();
+        await EnsureOk(await client.PostAsync("/api/export", null));
         Require(report.Contains("nvarchar") && !report.Contains("private"));
         var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(root,"*.owner").Single());
         using var check = new SqlCommand("SELECT DATABASEPROPERTYEX(@db,'Updateability')",sql);
@@ -53,6 +63,12 @@ try
         Require((string?)await check.ExecuteScalarAsync() == "READ_ONLY");
     }
     await app.StopAsync();
+    // Simulate crashes after deleting the staged file in either location.
+    foreach (var suffix in new[] { "", "\nProgramData" })
+    {
+        var orphan = new TempDb(Guid.NewGuid());
+        await File.WriteAllTextAsync(Path.Combine(root, orphan.Name + ".owner"), settings.Server + suffix);
+    }
     await new BackupRestoreService(root, _ => { }).Sweep();
     Require(!Directory.EnumerateFiles(root,"*.owner").Any());
     Require(!Directory.EnumerateFiles(root,"*.bak").Any());

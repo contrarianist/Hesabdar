@@ -15,10 +15,10 @@ static class LocalApi
 
     static string Diagnostic(Exception ex)
     {
-        if (ex is not SqlException sql) return ex.GetType().Name;
-        var message = sql.Message.ReplaceLineEndings(" ").Trim();
-        if (message.Length > 320) message = message[..320] + "…";
-        return $"SQL {sql.Number}: {message}";
+        var prefix = ex is SqlException sql ? $"SQL {sql.Number}" : ex.GetType().Name;
+        var message = System.Text.RegularExpressions.Regex.Replace(ex.Message, @"[\s\p{Cc}]+", " ").Trim();
+        var details = $"{prefix}: {message}";
+        return details.Length <= 320 ? details : details[..319] + "…";
     }
 
     public static WebApplication Create(string token, BackupRestoreService service, Func<string?> pick,
