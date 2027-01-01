@@ -9,6 +9,10 @@ record Table(int Id, string Schema, string Name, long Rows, List<Column> Columns
 class SchemaInspector(Settings login, TempDb db)
 {
     public List<Table> Tables { get; } = [];
+    public Task<SqlConnection> OpenLedger() => login.Open(db.Name);
+    public string Company { get; private set; } = "";
+    LedgerService? ledger;
+    public LedgerService Ledger => ledger ??= new LedgerService(this);
 
     static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
     static string Display(object value) => (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "")
@@ -37,22 +41,19 @@ class SchemaInspector(Settings login, TempDb db)
             }
         }
         var profile = new Dictionary<string,string>();
-        foreach (var table in Tables.Where(t => t.Name.StartsWith("MSETUP", StringComparison.OrdinalIgnoreCase)))
+        var resolver = new HolooSchemaResolver(Tables);
+        foreach (var table in resolver.Profiles)
         {
-            foreach (var col in table.Columns)
+            foreach (var (key, aliases) in HolooSchemaResolver.ProfileFields)
             {
-                var key = col.Name.Replace("_","").ToLowerInvariant() switch
-                {
-                    "companyname" or "coname" or "shopname" or "storename" => "company",
-                    "fiscalyear" or "financialyear" or "maliyear" or "yearmali" => "year",
-                    _ => null
-                };
-                if (key == null || profile.ContainsKey(key)) continue;
-                cmd.CommandText = $"SELECT TOP (1) {Quote(col.Name)} FROM {Quote(table.Schema)}.{Quote(table.Name)}";
-                if (await cmd.ExecuteScalarAsync() is { } value && value != DBNull.Value)
-                    profile[key] = Display(value);
+                if (profile.ContainsKey(key) || table.Find(aliases) is not string column) continue;
+                cmd.CommandText = $"SELECT TOP (1) {column} FROM {table.Sql} WHERE {column} IS NOT NULL";
+                var value = await cmd.ExecuteScalarAsync();
+                if (value != null && !string.IsNullOrWhiteSpace(Display(value)))
+                    profile[key] = Display(value).Trim();
             }
         }
+        Company = profile.GetValueOrDefault("company", "");
         return profile;
     }
 

@@ -24,7 +24,7 @@ class MainForm : Form
         MinimumSize = new(900, 620);
         Controls.Add(web);
         service = new(root, message => BeginInvoke(() => web.CoreWebView2?.PostWebMessageAsString(message)));
-        app = LocalApi.Create(token, service, Pick, () => Interlocked.Exchange(ref dropped, null), Export);
+        app = LocalApi.Create(token, service, Pick, () => Interlocked.Exchange(ref dropped, null), Export, PickExcel);
         Shown += Start;
         FormClosing += Shutdown;
     }
@@ -73,6 +73,12 @@ class MainForm : Form
     string? Pick() => (string?)Invoke(() =>
     {
         using var dialog = new OpenFileDialog { Filter = "همهٔ فایل‌ها|*.*", AddExtension = false };
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+    });
+
+    string? PickExcel() => (string?)Invoke(() =>
+    {
+        using var dialog = new SaveFileDialog { Filter = "Excel|*.xlsx", DefaultExt = "xlsx", FileName = "ledger.xlsx" };
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     });
 

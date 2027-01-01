@@ -5,6 +5,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 
 var root = Directory.CreateTempSubdirectory("Hesabdar").FullName;
+LedgerChecks.Run(root);
+var excel = Path.Combine(root, "ledger.xlsx");
 var path = Path.Combine(root, "AutoHoloo1");
 var settings = new Settings(@"(localdb)\MSSQLLocalDB");
 var fixture = new TempDb(Guid.NewGuid());
@@ -37,10 +39,28 @@ try
     await Execute($"""
         CREATE TABLE [{fixture.Name}].dbo.[A]]B] (label nvarchar(32));
         INSERT INTO [{fixture.Name}].dbo.[A]]B] SELECT TOP (60) N'كي-private' FROM sys.all_objects;
+        CREATE TABLE [{fixture.Name}].dbo.Customer(C_CODE varchar(8), C_Name nvarchar(60), C_GroupCode int);
+        INSERT INTO [{fixture.Name}].dbo.Customer VALUES ('00011',N'كيان',5),('00012',N'دوم',5);
+        CREATE TABLE [{fixture.Name}].dbo.C_GROUP(G_Code int,G_Name nvarchar(20));
+        INSERT INTO [{fixture.Name}].dbo.C_GROUP VALUES(5,N'فروش');
+        CREATE TABLE [{fixture.Name}].dbo.MSETUP2(Company_Name nvarchar(20));
+        INSERT INTO [{fixture.Name}].dbo.MSETUP2 VALUES(N'آزمایش');
+        CREATE TABLE [{fixture.Name}].dbo.S_HEADER(Sanad_Code int, Sanad_Date char(10), Sanad_Comment nvarchar(20));
+        INSERT INTO [{fixture.Name}].dbo.S_HEADER VALUES(1,'1402/01/01',N'اول'),(2,'1402/02/01',N'دوم'),(3,'1402/02/02',N'سوم');
+        CREATE TABLE [{fixture.Name}].dbo.S_DATA(Sanad_Code int, C_Code varchar(8), Bed money, Bes money, Comment_Line nvarchar(20));
+        INSERT INTO [{fixture.Name}].dbo.S_DATA VALUES(1,'00011',1000,0,N'افتتاح'),(2,'00011',0,400,N'شرح'),
+            (3,'00011',900,0,N'ابطال'),(1,'00012',10,0,N'دیگر');
+        CREATE TABLE [{fixture.Name}].dbo.FACTURE(Sanad_Code int,C_Code varchar(8),Fac_Code int,Fac_Type char(1),
+            VasetehCode int, [Delete] bit, Sum_Price money, Takhfif money);
+        INSERT INTO [{fixture.Name}].dbo.FACTURE VALUES(2,'00011',1,'F',7,0,450,50),(3,'00011',1,'K',7,1,900,0);
+        CREATE TABLE [{fixture.Name}].dbo.FACTART(Fac_Code int,Fac_Type char(1),A_Code int,Few_Article int);
+        INSERT INTO [{fixture.Name}].dbo.FACTART VALUES(1,'F',10,2),(1,'F',11,3),(1,'K',12,4);
+        CREATE TABLE [{fixture.Name}].dbo.ARTICLE(A_Code int,A_Name nvarchar(20));
+        INSERT INTO [{fixture.Name}].dbo.ARTICLE VALUES(10,N'مداد'),(11,N'دفتر'),(12,N'خط‌کش');
         BACKUP DATABASE [{fixture.Name}] TO DISK=@path WITH COPY_ONLY;
         """);
     string report = "";
-    await using var app = LocalApi.Create("test", service, () => path, () => path, json => { report = json; return true; });
+    await using var app = LocalApi.Create("test", service, () => path, () => path, json => { report = json; return true; }, () => excel);
     await app.StartAsync();
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
     await EnsureOk(await client.GetAsync("/"));
@@ -52,7 +72,7 @@ try
     foreach (var endpoint in new[] { "system/pick-backup-file", "drop" })
     {
         await EnsureOk(await client.PostAsync("/api/" + endpoint, null));
-        var table = service.Inspector!.Tables.Single();
+        var table = service.Inspector!.Tables.Single(t => t.Name == "A]B");
         Require(table.Rows == 60, $"{endpoint}: expected 60 restored rows, found {table.Rows}.");
         using var response = await client.GetAsync("/api/preview/" + table.Id);
         await EnsureOk(response);
@@ -63,12 +83,42 @@ try
         await EnsureOk(await client.PostAsync("/api/export", null));
         Require(report.Contains("nvarchar"), $"{endpoint}: schema export omitted the nvarchar type.");
         Require(!report.Contains("private"), $"{endpoint}: schema export included private row data.");
-        var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(root,"*.owner").Single());
+        var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(root, "*.owner").Single());
         // Catalog metadata remains available after LocalDB auto-closes the restored database.
         using var check = new SqlCommand("SELECT is_read_only FROM sys.databases WHERE name = @db", sql);
         check.Parameters.AddWithValue("@db", name);
         Require((bool?)await check.ExecuteScalarAsync() == true,
             $"{endpoint}: sys.databases did not confirm read-only access for {name}.");
+    }
+    async Task<JsonElement> Ledger(string route, object? filter = null)
+    {
+        var url = "/api/ledger/" + route;
+        using var response = filter == null ? await client.GetAsync(url) : await client.PostAsJsonAsync(url, filter);
+        await EnsureOk(response);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+    var customer = (await Ledger("customers?q=" + Uri.EscapeDataString("کیان")))[0];
+    Require(customer.GetProperty("code").GetString() == "00011", "Normalized party lookup failed");
+    Require((await Ledger("groups"))[0].GetProperty("name").GetString() == "فروش", "Group lookup failed");
+    Require((await Ledger("brokers"))[0].GetProperty("code").GetString() == "7", "Invoice broker lookup failed");
+    var filter = new LedgerFilter(CustomerCode: "00011", Mode: "day", From: "1402/02/01", Expand: true, TaxId: true, NetAmount: true);
+    var statement = await Ledger("report", filter);
+    var movement = statement.GetProperty("rows").EnumerateArray().Single();
+    var description = movement.GetProperty("description").GetString()!;
+    Require(description.Contains("مداد") && description.Contains("دفتر") && !description.Contains("خط‌کش")
+        && description.Contains("400"), "Invoice types or item expansion failed");
+    Require(statement.GetProperty("company").GetString() == "آزمایش" && movement.GetProperty("balance").GetDecimal() == 600,
+        "Expected header mapping and opening balance without item multiplication");
+    var group = await Ledger("report", new LedgerFilter(GroupCode: "5"));
+    Require(group.GetProperty("totals").GetProperty("balance").GetDecimal() == 610, "Group total or void exclusion failed");
+    var cancelled = await Ledger("report", new LedgerFilter(CustomerCode: "00011", BrokerCode: "7", OnlyVoided: true));
+    Require(cancelled.GetProperty("totals").GetProperty("balance").GetDecimal() == 900, "Broker or void-only filter failed");
+    Require((await Ledger("export/excel", filter)).GetProperty("saved").GetBoolean(), "Excel export failed");
+    using (var workbook = new ClosedXML.Excel.XLWorkbook(excel))
+    {
+        var sheet = workbook.Worksheet(1);
+        var posting = sheet.RowsUsed().Single(row => row.Cell(3).GetString() == "1402/02/01");
+        Require(sheet.RightToLeft && posting.Cell(7).GetDouble() == 600, "Invalid Excel report");
     }
     await app.StopAsync();
     // Simulate crashes after deleting the staged file in either location.
@@ -86,5 +136,6 @@ finally
     await service.Close();
     await Execute($"DROP DATABASE [{fixture.Name}]");
     File.Delete(path);
+    File.Delete(excel);
     Directory.Delete(root);
 }
